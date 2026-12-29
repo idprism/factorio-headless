@@ -1,0 +1,8 @@
+---
+ansible_become_method: su
+factorio_version: "2.1.28"
+factorio_portal_mods: []
+factorio_manage_firewalld: false
+factorio_manage_systemd_service: false
+factorio_service_enabled: false
+factorio_service_state: stopped

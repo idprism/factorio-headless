@@ -1,0 +1,6 @@
+---
+- name: Factorio headless role CI
+  hosts: localhost
+  become: true
+  roles:
+    - role: factorio_headless

@@ -1,0 +1,8 @@
+---
+- name: Portal mod compatibility fixture
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Run portal mod compatibility fixture assertions
+      ansible.builtin.import_tasks: ../factorio_headless/tasks/mods_portal_compat_assert.yml

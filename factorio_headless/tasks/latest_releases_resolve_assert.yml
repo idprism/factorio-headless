@@ -1,0 +1,46 @@
+---
+- name: Assert latest-releases API selectors resolve without network
+  ansible.builtin.include_tasks: latest_releases_resolve_one.yml
+  vars:
+    factorio_latest_releases:
+      json:
+        stable:
+          headless: "2.1.99"
+        experimental:
+          headless: "2.2.0-dev"
+  loop:
+    - selector: latest
+      expect: "2.1.99"
+    - selector: stable
+      expect: "2.1.99"
+    - selector: experimental
+      expect: "2.2.0-dev"
+  loop_control:
+    label: "{{ item.selector }}"
+  tags: [ci]
+
+- name: Assert unpinned stable headless advances past an older active install
+  ansible.builtin.set_fact:
+    factorio_latest_releases:
+      json:
+        stable:
+          headless: "2.1.99"
+        experimental:
+          headless: "2.2.0-dev"
+    factorio_version_selector: latest
+    factorio_active_version: "2.1.28"
+  changed_when: false
+  tags: [ci]
+
+- name: Resolve latest stable headless for upgrade assertion
+  ansible.builtin.include_tasks: resolve_version_from_api.yml
+  tags: [ci]
+
+- name: Expect upgrade when API stable is newer than active install
+  ansible.builtin.assert:
+    that:
+      - factorio_resolved_version != factorio_active_version
+    fail_msg: >-
+      Unpinned runs must upgrade when the API stable headless (2.1.99) is newer than
+      the active install ({{ factorio_active_version }}).
+  tags: [ci]

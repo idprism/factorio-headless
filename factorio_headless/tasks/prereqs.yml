@@ -1,0 +1,70 @@
+---
+- name: Install required packages
+  ansible.builtin.package:
+    name: "{{ factorio_required_packages }}"
+    state: present
+
+- name: Look up existing Factorio group
+  ansible.builtin.getent:
+    database: group
+    key: "{{ factorio_service_group }}"
+  register: factorio_getent_group
+  failed_when: false
+  changed_when: false
+
+- name: Ensure Factorio group exists
+  ansible.builtin.group:
+    name: "{{ factorio_service_group }}"
+    gid: >-
+      {{
+        factorio_service_gid
+        if (
+          factorio_service_gid is not none
+          and factorio_service_group not in (factorio_getent_group.ansible_facts.getent_group | default({}))
+        )
+        else omit
+      }}
+    state: present
+    system: true
+
+- name: Look up existing Factorio user
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ factorio_service_user }}"
+  register: factorio_getent_passwd
+  failed_when: false
+  changed_when: false
+
+- name: Ensure Factorio user exists without changing an existing uid
+  ansible.builtin.user:
+    name: "{{ factorio_service_user }}"
+    group: "{{ factorio_service_group }}"
+    uid: >-
+      {{
+        factorio_service_uid
+        if (
+          factorio_service_uid is not none
+          and factorio_service_user not in (factorio_getent_passwd.ansible_facts.getent_passwd | default({}))
+        )
+        else omit
+      }}
+    comment: Factorio headless server
+    home: "{{ factorio_install_root }}"
+    shell: /sbin/nologin
+    system: true
+    create_home: false
+
+- name: Create Factorio directory layout
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ factorio_service_user }}"
+    group: "{{ factorio_service_group }}"
+    mode: "0755"
+  loop:
+    - "{{ factorio_install_root }}"
+    - "{{ factorio_versions_path }}"
+    - "{{ factorio_config_path }}"
+    - "{{ factorio_saves_path }}"
+    - "{{ factorio_mods_path }}"
+    - "{{ factorio_download_cache }}"

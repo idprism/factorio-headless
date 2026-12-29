@@ -1,0 +1,24 @@
+---
+- name: Render Factorio systemd unit for CI assertions
+  ansible.builtin.template:
+    src: factorio.service.j2
+    dest: /tmp/factorio.service.ci-assert
+    mode: "0644"
+  vars:
+    factorio_server_adminlist_enabled: false
+    factorio_server_whitelist_enabled: false
+    factorio_server_banlist_enabled: false
+  tags: [ci]
+
+- name: Read rendered Factorio systemd unit
+  ansible.builtin.slurp:
+    src: /tmp/factorio.service.ci-assert
+  register: factorio_ci_unit_rendered
+  tags: [ci]
+
+- name: Assert systemd unit does not pass unsupported mod-list flag
+  ansible.builtin.assert:
+    that:
+      - factorio_ci_unit_rendered.content | b64decode is not search('--mod-list')
+    fail_msg: Factorio reads mod-list.json from the mod directory; unit must not use --mod-list.
+  tags: [ci]

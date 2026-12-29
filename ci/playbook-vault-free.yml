@@ -1,0 +1,6 @@
+---
+- name: Vault-free Factorio playbook (no account vars loaded)
+  hosts: localhost
+  become: true
+  roles:
+    - role: factorio_headless

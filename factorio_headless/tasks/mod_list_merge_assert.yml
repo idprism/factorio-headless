@@ -1,0 +1,23 @@
+---
+- name: Read mod-list.json for built-in merge assertion
+  ansible.builtin.slurp:
+    src: "{{ factorio_mods_path }}/mod-list.json"
+  register: factorio_ci_mod_list_slurp
+  tags: [ci]
+
+- name: Parse mod-list.json entries
+  ansible.builtin.set_fact:
+    factorio_ci_mod_list_entries: "{{ (factorio_ci_mod_list_slurp.content | b64decode | from_json).mods }}"
+  changed_when: false
+  tags: [ci]
+
+- name: Assert partial built-in override keeps other default mods enabled
+  ansible.builtin.assert:
+    that:
+      - factorio_ci_mod_list_entries | selectattr('name', 'equalto', 'space-age') | map(attribute='enabled') | first | bool
+      - factorio_ci_mod_list_entries | selectattr('name', 'equalto', 'elevated-rails') | map(attribute='enabled') | first | bool
+      - not (factorio_ci_mod_list_entries | selectattr('name', 'equalto', 'quality') | map(attribute='enabled') | first | bool)
+    fail_msg: >-
+      factorio_builtin_mods overlays defaults: only overridden keys change
+      (expected space-age and elevated-rails enabled, quality disabled).
+  tags: [ci]

@@ -1,6 +1,11 @@
 ---
-# handlers file for factorio_headless
-- name: restart factorio systemd
-  service:
+- name: Restart factorio
+  ansible.builtin.systemd:
     name: factorio
+    daemon_reload: true
     state: restarted
+  listen: restart factorio
+  when:
+    - not ansible_check_mode | bool
+    - factorio_manage_systemd_service | default(true) | bool
+    - factorio_systemd_manage_service_state | default(true) | bool

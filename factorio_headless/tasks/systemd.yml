@@ -1,0 +1,69 @@
+---
+- name: Stat optional server list files in config path
+  ansible.builtin.stat:
+    path: "{{ factorio_config_path }}/{{ item }}"
+  loop:
+    - server-adminlist.json
+    - server-whitelist.json
+    - server-banlist.json
+  register: factorio_server_list_file_stats
+  changed_when: false
+
+- name: Record server list flags for systemd unit
+  ansible.builtin.set_fact:
+    factorio_server_adminlist_enabled: >-
+      {{
+        (
+          factorio_server_list_file_stats.results | default([])
+          | selectattr('item', 'equalto', 'server-adminlist.json')
+          | map(attribute='stat.exists')
+          | first
+          | default(false)
+        )
+      }}
+    factorio_server_whitelist_enabled: >-
+      {{
+        (
+          factorio_server_list_file_stats.results | default([])
+          | selectattr('item', 'equalto', 'server-whitelist.json')
+          | map(attribute='stat.exists')
+          | first
+          | default(false)
+        )
+      }}
+    factorio_server_banlist_enabled: >-
+      {{
+        (
+          factorio_server_list_file_stats.results | default([])
+          | selectattr('item', 'equalto', 'server-banlist.json')
+          | map(attribute='stat.exists')
+          | first
+          | default(false)
+        )
+      }}
+  changed_when: false
+
+- name: Stat installed Factorio systemd unit
+  ansible.builtin.stat:
+    path: /etc/systemd/system/factorio.service
+  register: factorio_unit_file
+  changed_when: false
+
+- name: Install systemd unit for Factorio
+  ansible.builtin.template:
+    src: factorio.service.j2
+    dest: /etc/systemd/system/factorio.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: restart factorio
+
+- name: Enable and start Factorio service
+  ansible.builtin.systemd:
+    name: factorio
+    enabled: "{{ factorio_service_enabled }}"
+    state: "{{ factorio_service_state }}"
+    daemon_reload: true
+  when:
+    - factorio_systemd_manage_service_state | default(true) | bool
+    - not ansible_check_mode or factorio_unit_file.stat.exists

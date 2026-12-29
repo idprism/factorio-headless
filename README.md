@@ -1,50 +1,70 @@
 # factorio-headless
-**basic/minimal centos8 setup for a factorio server**
 
-This ansible module is designed to use the tools created by some other people to set up and run a factorio headless server.
+Ansible role for a Factorio 2.x headless dedicated server on Rocky Linux 9/10 or Fedora.
 
-tl;dr: instructions
-1. make sure you have sudo access on your server
-2. get this role (git clone) to your server
-3. install ansible on your server `(dnf|apt) install -y ansible`
-4. set variables in `factorio_headless/vars/main.yml`
-   1. factorio_account_username
-   2. factorio_account_token
-   3. IF your factorio user is not uid 1000, set uid/gid_number as well.
-5. ```ansible-playbook -i inventory factorio-localhost.yml -K```
+**Requirements:** Ansible 2.14+ and collection `ansible.posix` (`ansible-galaxy collection install -r requirements.yml`).
 
-----
+**Vault:** `group_vars/factorio_account.yml` is plain YAML with an inline `!vault` token only. Ansible does not need a vault password unless you load that file. For portal mods, pass `-e @group_vars/factorio_account.yml --ask-vault-pass`. For account fields in `server-settings.json`, set `factorio_apply_account_to_server_settings: true` with the same `-e @…` file.
 
-## Instructions & Notes
-There is currently no additional glibc step in this module since it was designed primiarily for use on CentOS8, which has a glibc that is compatible with `factorio-headless 1.0.0`.
+**Without portal mods or account server settings:** run the play with no account file (no vault prompt). Example overrides: `ci/no-portal-overrides.yml` (`factorio_portal_mods: []`).
 
-### Do this first
-There are 2 variables that you will need to update ***BEFORE*** you run the role against your server. Also note that if your server is not using the 'factorio' user on your linux host as the first and only user, you'll need to update the `uid_number` and `gid_number` variables to something other than 1000 lest you introduce conflict.
+**Built-in mods:** `factorio_builtin_mods` overlays `factorio_builtin_mods_defaults` (unset built-ins stay at role defaults); unmanaged mods already on disk are kept in `mod-list.json`.
 
-### Additional security
-Finally, I don't recommend storing your Wube factorio account's access token in plain text. If you do so, make sure the place you store your ansible role is somewhat secure, so nobody steals access to your account.
+**Portal mod syntax example:** `factorio_portal_mods: [{name: bobsmods, version: "2.0.3", enabled: true}]`
 
-To use an encrypted/vaulted string in place of plaintext, run:
+**Built-in mod syntax example:** `factorio_builtin_mods: {quality: {enabled: false}}`
+
+## Run
 
 ```bash
-$ ansible-vault encrypt_string
-```
-This will ask you for the encryption password, and for the password string. Once it spits out the encrypted stuff, paste that into the variable for the `factorio_account_token`. After that you'll have to add an extra flag to your playbook runs.
-```
-$ ansible-playbook -i inventory --ask-vault-pass -K factorio-up.yml
+ansible-playbook -i inventory factorio-localhost.yml -K --diff --check
+ansible-playbook -i inventory factorio-localhost.yml -K --diff
 ```
 
-### Running remotely
-You can run this ansible playbook aginst a remote host.. just update your inventory file to include the host that you're trying to reach, and remove or comment the "connection: local" line. Everything else should be pretty much the same, unless you need to specify an ssh password, in which case, add -k.
+Update server only (`update` tag):
+
 ```bash
-$ ansible-playbook -i inventory factorio-edited.yml --ask-vault-pass -kK
+ansible-playbook -i inventory factorio-localhost.yml -K --diff --check --tags update
+ansible-playbook -i inventory factorio-localhost.yml -K --diff --tags update
 ```
-That should get you going.
 
-----
+Mods only (`mods` tag):
 
-### Props
-* https://github.com/Bisa/factorio-init
-* https://github.com/narc0tiq/factorio-updater
-* https://github.com/pdemonaco/factorio-mod-updater
-* Wube for making headless server free.
+```bash
+ansible-playbook -i inventory factorio-localhost.yml -K --diff --check --tags mods
+ansible-playbook -i inventory factorio-localhost.yml -K --diff --tags mods
+```
+
+Config only (`config` tag):
+
+```bash
+ansible-playbook -i inventory factorio-localhost.yml -K --diff --check --tags config
+ansible-playbook -i inventory factorio-localhost.yml -K --diff --tags config
+```
+
+Portal mods (example):
+
+```bash
+ansible-playbook -i inventory factorio-localhost.yml -K --diff \
+  -e @group_vars/factorio_account.yml --ask-vault-pass
+```
+
+## Variables
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `factorio_version` | `latest` | Pin (e.g. `2.1.28`), or `latest` / `stable` (newest stable headless via [latest-releases API](https://factorio.com/api/latest-releases)), or `experimental` (`.experimental.headless`) |
+| `factorio_portal_mods` | `[]` | Portal mods: `name`, optional `version`, `enabled` |
+| `factorio_builtin_mods` | `{}` | Overrides merged onto `factorio_builtin_mods_defaults` in `mod-list.json` |
+| `factorio_manage_firewalld` | `false` | Open UDP `34197` when true |
+| `factorio_install_root` | `/opt/factorio` | `versions/`, `current`, `config/`, `saves/`, `mods/` |
+
+Before switching `current` to a new Factorio version, the role backs up `saves/` and `mods/` under `/var/backups/factorio/` and blocks the switch if any configured portal mod lacks a release for the target major.minor (override with `factorio_update_ignore_incompatible_mods: true`).
+
+## Migration
+
+Legacy **factorio-init** flat installs under `/opt/factorio` are detected automatically; saves and mods stay put, settings/lists are copied into `config/`, and a timestamped backup is written to `/var/backups/factorio/`. After you verify the server, set `factorio_remove_legacy: true` and run again to remove old helper checkouts.
+
+## License
+
+BSD-3-Clause — see [LICENSE](LICENSE).

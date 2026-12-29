@@ -1,0 +1,8 @@
+---
+profile: production
+exclude_paths:
+  - .github/
+  - factorio_headless/tests/
+skip_list:
+  - command-instead-of-module
+  - no-changed-when

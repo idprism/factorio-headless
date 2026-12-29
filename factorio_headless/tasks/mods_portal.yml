@@ -1,0 +1,32 @@
+---
+- name: Load factorio.com account variables for portal mod downloads
+  ansible.builtin.include_vars:
+    file: "{{ factorio_account_vars_file | default(playbook_dir ~ '/group_vars/factorio_account.yml') }}"
+  when:
+    - factorio_portal_mods | length > 0
+    - factorio_account_username is not defined or factorio_account_token is not defined
+
+- name: Compute Factorio major.minor used for portal mod compatibility
+  ansible.builtin.set_fact:
+    factorio_server_major_minor: >-
+      {{ factorio_resolved_version.split('.')[0] ~ '.' ~ factorio_resolved_version.split('.')[1] }}
+  changed_when: false
+
+- name: Require factorio.com credentials when portal mods are configured
+  ansible.builtin.assert:
+    that:
+      - factorio_account_username is defined
+      - factorio_account_username | length > 0
+      - factorio_account_token is defined
+      - factorio_account_token | length > 0
+    fail_msg: >-
+      factorio_account_username and factorio_account_token are required when
+      factorio_portal_mods is not empty (use ansible-vault).
+  when: factorio_portal_mods | length > 0
+
+- name: Install mods from the Factorio mod portal
+  ansible.builtin.include_tasks: mods_portal_item.yml
+  loop: "{{ factorio_portal_mods }}"
+  loop_control:
+    loop_var: factorio_portal_mod
+  when: factorio_portal_mods | length > 0

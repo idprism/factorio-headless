@@ -1,0 +1,92 @@
+---
+- name: Load factorio.com account variables for server settings
+  ansible.builtin.include_vars:
+    file: "{{ factorio_account_vars_file | default(playbook_dir ~ '/group_vars/factorio_account.yml') }}"
+  when:
+    - factorio_apply_account_to_server_settings | default(false) | bool
+    - factorio_account_username is not defined or factorio_account_token is not defined
+
+- name: Merge optional account credentials into server settings
+  ansible.builtin.set_fact:
+    factorio_effective_server_settings: >-
+      {{
+        factorio_server_settings
+        | combine(
+            {
+              'username': factorio_account_username,
+              'token': factorio_account_token,
+            }
+            if (
+              factorio_apply_account_to_server_settings | default(false) | bool
+              and factorio_account_username is defined
+              and factorio_account_username | length > 0
+              and factorio_account_token is defined
+              and factorio_account_token | length > 0
+            )
+            else {},
+            recursive=true
+          )
+        | combine(
+            {'game_password': factorio_game_password}
+            if (factorio_game_password is defined and factorio_game_password | length > 0)
+            else {},
+            recursive=true
+          )
+        | combine(
+            {'rcon': {'password': factorio_rcon_password}}
+            if (factorio_rcon_password is defined and factorio_rcon_password | length > 0)
+            else {},
+            recursive=true
+          )
+      }}
+  changed_when: false
+  tags: [config]
+
+- name: Warn when legacy server-settings.json differs from role vars
+  ansible.builtin.include_tasks: migrate_settings_warning.yml
+  when: factorio_legacy_server_settings is defined
+  tags: [config]
+
+- name: Deploy server-settings.json
+  ansible.builtin.template:
+    src: server-settings.json.j2
+    dest: "{{ factorio_config_path }}/server-settings.json"
+    owner: "{{ factorio_service_user }}"
+    group: "{{ factorio_service_group }}"
+    mode: "0640"
+  notify: restart factorio
+  when: >-
+    not (
+      factorio_preserve_legacy_server_settings | default(true) | bool
+      and factorio_legacy_server_settings_present | default(false) | bool
+    )
+  tags: [config]
+
+- name: Deploy server-adminlist.json from role vars
+  ansible.builtin.template:
+    src: server-adminlist.json.j2
+    dest: "{{ factorio_config_path }}/server-adminlist.json"
+    owner: "{{ factorio_service_user }}"
+    group: "{{ factorio_service_group }}"
+    mode: "0640"
+  notify: restart factorio
+  when: factorio_server_adminlist is not none
+  tags: [config]
+
+- name: Deploy map-gen-settings.json
+  ansible.builtin.template:
+    src: map-gen-settings.json.j2
+    dest: "{{ factorio_config_path }}/map-gen-settings.json"
+    owner: "{{ factorio_service_user }}"
+    group: "{{ factorio_service_group }}"
+    mode: "0640"
+  tags: [config]
+
+- name: Deploy map-settings.json
+  ansible.builtin.template:
+    src: map-settings.json.j2
+    dest: "{{ factorio_config_path }}/map-settings.json"
+    owner: "{{ factorio_service_user }}"
+    group: "{{ factorio_service_group }}"
+    mode: "0640"
+  tags: [config]

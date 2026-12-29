@@ -1,0 +1,37 @@
+---
+- name: Factorio systemd unit and binary smoke (post-install)
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: true
+  vars_files:
+    - ../factorio_headless/defaults/main.yml
+  vars:
+    factorio_manage_systemd_service: false
+  tasks:
+    - name: Run systemd unit template assertions
+      ansible.builtin.include_role:
+        name: factorio_headless
+        tasks_from: unit_assert.yml
+
+    - name: Run Factorio binary with unit-compatible flags (no start-server)
+      ansible.builtin.command:
+        argv:
+          - "{{ factorio_current_path }}/bin/x64/factorio"
+          - --port
+          - "{{ factorio_server_port | string }}"
+          - --server-settings
+          - "{{ factorio_config_path }}/server-settings.json"
+          - --mod-directory
+          - "{{ factorio_mods_path }}"
+          - --version
+      register: factorio_ci_version_smoke
+      changed_when: false
+
+    - name: Assert Factorio binary accepts unit flags
+      ansible.builtin.assert:
+        that:
+          - factorio_ci_version_smoke.rc == 0
+          - factorio_ci_version_smoke.stdout is search('Version:')
+          - factorio_ci_version_smoke.stdout is search('headless')
+        fail_msg: Factorio --version failed with unit-compatible flags.

@@ -1,0 +1,119 @@
+---
+- name: List installed Factorio version directories
+  ansible.builtin.find:
+    paths: "{{ factorio_versions_path }}"
+    file_type: directory
+    depth: 1
+  register: factorio_version_dir_find
+
+- name: List cached Factorio headless tarballs
+  ansible.builtin.find:
+    paths: "{{ factorio_download_cache }}"
+    patterns: "factorio-headless_linux_*.tar.xz"
+    file_type: file
+  register: factorio_tarball_find
+
+- name: Collect version labels from install and cache paths
+  ansible.builtin.set_fact:
+    factorio_installed_version_labels: >-
+      {{
+        factorio_version_dir_find.files | default([])
+        | map(attribute='path')
+        | map('basename')
+        | list
+      }}
+    factorio_cached_tarball_labels: >-
+      {{
+        factorio_tarball_find.files | default([])
+        | map(attribute='path')
+        | map('basename')
+        | map('regex_replace', '^factorio-headless_linux_(.+)\\.tar\\.xz$', '\\1')
+        | list
+      }}
+  changed_when: false
+
+- name: Build semver sort keys for installed versions
+  ansible.builtin.set_fact:
+    factorio_installed_version_rank_list: >-
+      {{
+        factorio_installed_version_rank_list | default([])
+        + [{'version': item, 'key': item.split('.') | map('int') | list}]
+      }}
+  loop: "{{ factorio_installed_version_labels }}"
+  changed_when: false
+
+- name: Build semver sort keys for cached tarball versions
+  ansible.builtin.set_fact:
+    factorio_cached_tarball_rank_list: >-
+      {{
+        factorio_cached_tarball_rank_list | default([])
+        + [{'version': item, 'key': item.split('.') | map('int') | list}]
+      }}
+  loop: "{{ factorio_cached_tarball_labels }}"
+  changed_when: false
+
+- name: Order installed versions newest first
+  ansible.builtin.set_fact:
+    factorio_installed_versions_newest_first: >-
+      {{
+        (factorio_installed_version_rank_list | default([]) | sort(attribute='key', reverse=true))
+        | map(attribute='version')
+        | list
+      }}
+  changed_when: false
+
+- name: Order cached tarball versions newest first
+  ansible.builtin.set_fact:
+    factorio_cached_tarball_versions_newest_first: >-
+      {{
+        (factorio_cached_tarball_rank_list | default([]) | sort(attribute='key', reverse=true))
+        | map(attribute='version')
+        | list
+      }}
+  changed_when: false
+
+- name: Compute version directories to retain
+  ansible.builtin.set_fact:
+    factorio_versions_keep: >-
+      {{
+        (
+          [factorio_active_version, factorio_resolved_version]
+          | select('ne', '')
+          | list
+          + (factorio_installed_versions_newest_first | list)[:2]
+        )
+        | unique
+        | list
+      }}
+  changed_when: false
+
+- name: Compute cached tarball versions to retain
+  ansible.builtin.set_fact:
+    factorio_tarball_versions_keep: >-
+      {{
+        (
+          [factorio_active_version, factorio_resolved_version]
+          | select('ne', '')
+          | list
+          + (factorio_cached_tarball_versions_newest_first | list)[:2]
+        )
+        | unique
+        | list
+      }}
+  changed_when: false
+
+- name: Remove expired Factorio version directories
+  ansible.builtin.file:
+    path: "{{ factorio_versions_path }}/{{ item }}"
+    state: absent
+  loop: "{{ factorio_installed_version_labels | difference(factorio_versions_keep) }}"
+  loop_control:
+    label: "{{ item }}"
+
+- name: Remove expired Factorio download tarballs
+  ansible.builtin.file:
+    path: "{{ factorio_download_cache }}/factorio-headless_linux_{{ item }}.tar.xz"
+    state: absent
+  loop: "{{ factorio_cached_tarball_labels | difference(factorio_tarball_versions_keep) }}"
+  loop_control:
+    label: "{{ item }}"

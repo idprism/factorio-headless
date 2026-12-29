@@ -1,0 +1,40 @@
+---
+- name: Find existing save games
+  ansible.builtin.find:
+    paths: "{{ factorio_saves_path }}"
+    patterns: "*.zip"
+    file_type: file
+  register: factorio_existing_saves
+
+- name: Set target save path
+  ansible.builtin.set_fact:
+    factorio_save_file: "{{ factorio_saves_path }}/{{ factorio_save_name }}.zip"
+  changed_when: false
+
+- name: Stat Factorio binary used for save creation
+  ansible.builtin.stat:
+    path: "{{ factorio_current_path }}/bin/x64/factorio"
+  register: factorio_current_binary
+  changed_when: false
+
+- name: Create initial save when none exist
+  ansible.builtin.command:
+    argv:
+      - runuser
+      - -u
+      - "{{ factorio_service_user }}"
+      - -g
+      - "{{ factorio_service_group }}"
+      - --
+      - "{{ factorio_current_path }}/bin/x64/factorio"
+      - --create
+      - "{{ factorio_save_file }}"
+      - --map-gen-settings
+      - "{{ factorio_config_path }}/map-gen-settings.json"
+      - --mod-directory
+      - "{{ factorio_mods_path }}"
+  args:
+    creates: "{{ factorio_save_file }}"
+  when:
+    - factorio_existing_saves.matched | int == 0
+    - not ansible_check_mode or factorio_current_binary.stat.exists

@@ -1,0 +1,38 @@
+[Unit]
+Description=Factorio headless dedicated server
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User={{ factorio_service_user }}
+Group={{ factorio_service_group }}
+WorkingDirectory={{ factorio_install_root }}
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths={{ factorio_saves_path }} {{ factorio_mods_path }} {{ factorio_config_path }}
+
+ExecStart={{ factorio_current_path }}/bin/x64/factorio \
+  --port {{ factorio_server_port }} \
+  --server-settings {{ factorio_config_path }}/server-settings.json \
+{% if factorio_server_adminlist_enabled | default(false) %}
+  --server-adminlist {{ factorio_config_path }}/server-adminlist.json \
+{% endif %}
+{% if factorio_server_whitelist_enabled | default(false) %}
+  --use-server-whitelist \
+  --server-whitelist {{ factorio_config_path }}/server-whitelist.json \
+{% endif %}
+{% if factorio_server_banlist_enabled | default(false) %}
+  --server-banlist {{ factorio_config_path }}/server-banlist.json \
+{% endif %}
+  --mod-directory {{ factorio_mods_path }} \
+  --start-server {{ factorio_saves_path }}/{{ factorio_save_name }}.zip
+
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

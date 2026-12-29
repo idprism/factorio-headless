@@ -1,5 +1,6 @@
 ---
-- hosts: localhost
-  remote_user: root
+- name: Syntax check placeholder play
+  hosts: localhost
+  gather_facts: false
   roles:
-    - factorio_headless
+    - role: factorio_headless

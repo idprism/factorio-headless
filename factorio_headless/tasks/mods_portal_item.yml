@@ -1,0 +1,77 @@
+---
+- name: Fetch portal mod metadata for {{ factorio_portal_mod.name }}
+  ansible.builtin.uri:
+    url: "https://mods.factorio.com/api/mods/{{ factorio_portal_mod.name }}/full"
+    return_content: true
+    status_code: 200
+  register: factorio_portal_mod_api
+  check_mode: false
+
+- name: Pick portal mod release for {{ factorio_portal_mod.name }}
+  ansible.builtin.include_tasks: mods_portal_pick_release.yml
+
+- name: Assert a compatible portal release exists for {{ factorio_portal_mod.name }}
+  ansible.builtin.assert:
+    that:
+      - factorio_portal_chosen_release is not none
+      - factorio_portal_chosen_release.version is defined
+    fail_msg: >-
+      No mod portal release of {{ factorio_portal_mod.name }} matches Factorio
+      {{ factorio_resolved_version }} (major.minor {{ factorio_server_major_minor }}).
+  when: not ansible_check_mode
+
+- name: Define portal mod archive path for {{ factorio_portal_mod.name }}
+  ansible.builtin.set_fact:
+    factorio_portal_mod_zip: >-
+      {{ factorio_mods_path }}/{{ factorio_portal_mod.name }}_{{ factorio_portal_chosen_release.version }}.zip
+  changed_when: false
+  when: factorio_portal_chosen_release is not none
+
+- name: Build authenticated portal mod download URL for {{ factorio_portal_mod.name }}
+  ansible.builtin.set_fact:
+    factorio_portal_mod_download_url: >-
+      https://mods.factorio.com{{ factorio_portal_chosen_release.download_url }}?username={{
+        factorio_account_username | urlencode
+      }}&token={{ factorio_account_token | urlencode }}
+  changed_when: false
+  when: factorio_portal_chosen_release is not none
+  no_log: true
+
+- name: Stat installed portal mod archive for {{ factorio_portal_mod.name }}
+  ansible.builtin.stat:
+    path: "{{ factorio_portal_mod_zip }}"
+  register: factorio_portal_mod_zip_stat
+  changed_when: false
+  when: factorio_portal_chosen_release is not none
+
+- name: Download portal mod {{ factorio_portal_mod.name }}
+  ansible.builtin.get_url:
+    url: "{{ factorio_portal_mod_download_url }}"
+    dest: "{{ factorio_portal_mod_zip }}"
+    checksum: "sha1:{{ factorio_portal_chosen_release.sha1 }}"
+    mode: "0644"
+    owner: "{{ factorio_service_user }}"
+    group: "{{ factorio_service_group }}"
+  when:
+    - factorio_portal_chosen_release is not none
+    - not ansible_check_mode or factorio_portal_mod_zip_stat.stat.exists | default(false)
+  no_log: true
+
+- name: Find older archives for portal mod {{ factorio_portal_mod.name }}
+  ansible.builtin.find:
+    paths: "{{ factorio_mods_path }}"
+    patterns: "{{ factorio_portal_mod.name }}_*.zip"
+    file_type: file
+  register: factorio_portal_mod_old_zips
+  when: factorio_portal_chosen_release is not none
+
+- name: Remove older archives for portal mod {{ factorio_portal_mod.name }}
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ factorio_portal_mod_old_zips.files | default([]) }}"
+  when:
+    - factorio_portal_chosen_release is not none
+    - item.path != factorio_portal_mod_zip
+  loop_control:
+    label: "{{ item.path | basename }}"

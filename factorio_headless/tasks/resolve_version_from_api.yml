@@ -1,0 +1,11 @@
+---
+- name: Map latest-releases API JSON to resolved headless version
+  ansible.builtin.set_fact:
+    factorio_resolved_version: >-
+      {{
+        factorio_latest_releases.json.experimental.headless
+        if (factorio_version_selector == 'experimental')
+        else factorio_latest_releases.json.stable.headless
+      }}
+  when: factorio_version_selector in ['latest', 'stable', 'experimental']
+  changed_when: false

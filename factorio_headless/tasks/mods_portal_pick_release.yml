@@ -1,0 +1,53 @@
+---
+- name: Reset portal release ranking for {{ factorio_portal_mod.name }}
+  ansible.builtin.set_fact:
+    factorio_portal_release_rank_list: []
+    factorio_portal_chosen_release: null
+  changed_when: false
+
+- name: Rank portal releases for {{ factorio_portal_mod.name }}
+  ansible.builtin.set_fact:
+    factorio_portal_release_rank_list: >-
+      {{
+        factorio_portal_release_rank_list
+        + [{
+            'release': factorio_portal_release_item,
+            'version_key': factorio_portal_release_item.version.split('.') | map('int') | list
+          }]
+      }}
+  loop: "{{ factorio_portal_mod_api.json.releases | default([]) }}"
+  loop_control:
+    loop_var: factorio_portal_release_item
+  changed_when: false
+
+- name: Select portal mod release for {{ factorio_portal_mod.name }}
+  ansible.builtin.set_fact:
+    factorio_portal_chosen_release: >-
+      {{
+        (
+          factorio_portal_mod_api.json.releases | default([])
+          | selectattr('version', 'equalto', factorio_portal_mod.version | default(''))
+          | list
+          | first
+          | default(none, true)
+        )
+        if (factorio_portal_mod.version is defined and factorio_portal_mod.version | length > 0)
+        else (
+          (
+            factorio_portal_release_rank_list | default([])
+            | selectattr('release.info_json.factorio_version', 'defined')
+            | selectattr(
+                'release.info_json.factorio_version',
+                'in',
+                [factorio_server_major_minor, factorio_resolved_version]
+              )
+            | list
+          )
+          | sort(attribute='version_key', reverse=true)
+          | map(attribute='release')
+          | list
+          | first
+          | default(none, true)
+        )
+      }}
+  changed_when: false

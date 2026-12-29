@@ -1,0 +1,4 @@
+---
+factorio_builtin_mods:
+  quality:
+    enabled: false

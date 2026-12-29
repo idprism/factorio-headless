@@ -1,0 +1,308 @@
+---
+- name: Stat legacy flat Factorio binary
+  ansible.builtin.stat:
+    path: "{{ factorio_install_root }}/bin/x64/factorio"
+  register: factorio_legacy_flat_binary
+  changed_when: false
+
+- name: Stat legacy factorio-init directory
+  ansible.builtin.stat:
+    path: /opt/factorio-init
+  register: factorio_legacy_init_dir
+  changed_when: false
+
+- name: Stat legacy server-settings.json at install root
+  ansible.builtin.stat:
+    path: "{{ factorio_install_root }}/server-settings.json"
+  register: factorio_legacy_root_settings
+  changed_when: false
+
+- name: Stat legacy server-settings.json in data directory
+  ansible.builtin.stat:
+    path: "{{ factorio_install_root }}/data/server-settings.json"
+  register: factorio_legacy_data_settings
+  changed_when: false
+
+- name: Record legacy layout detection
+  ansible.builtin.set_fact:
+    factorio_legacy_layout_detected: >-
+      {{
+        (factorio_legacy_flat_binary.stat.exists | default(false))
+        or (factorio_legacy_init_dir.stat.exists | default(false))
+      }}
+    factorio_legacy_flat_binary_present: "{{ factorio_legacy_flat_binary.stat.exists | default(false) }}"
+    factorio_legacy_server_settings_present: >-
+      {{
+        (factorio_legacy_root_settings.stat.exists | default(false))
+        or (factorio_legacy_data_settings.stat.exists | default(false))
+      }}
+  changed_when: false
+
+- name: Stat server-settings.json in config path after prior migration
+  ansible.builtin.stat:
+    path: "{{ factorio_config_path }}/server-settings.json"
+  register: factorio_config_server_settings
+  when: factorio_legacy_layout_detected | bool
+  changed_when: false
+
+- name: Treat migrated config server-settings as legacy for preservation
+  ansible.builtin.set_fact:
+    factorio_legacy_server_settings_present: >-
+      {{
+        (factorio_legacy_server_settings_present | default(false) | bool)
+        or (
+          factorio_preserve_legacy_server_settings | default(true) | bool
+          and factorio_config_server_settings.stat.exists | default(false)
+        )
+      }}
+  when: factorio_legacy_layout_detected | bool
+  changed_when: false
+
+- name: Prefer factorio-init data path for legacy server-settings
+  ansible.builtin.set_fact:
+    factorio_legacy_server_settings_path: "{{ factorio_install_root }}/data/server-settings.json"
+  when: factorio_legacy_data_settings.stat.exists | default(false)
+  changed_when: false
+
+- name: Use install root for legacy server-settings when not under data
+  ansible.builtin.set_fact:
+    factorio_legacy_server_settings_path: "{{ factorio_install_root }}/server-settings.json"
+  when:
+    - factorio_legacy_server_settings_path is not defined
+    - factorio_legacy_root_settings.stat.exists | default(false)
+  changed_when: false
+
+- name: Use config path for legacy server-settings after data relocation
+  ansible.builtin.set_fact:
+    factorio_legacy_server_settings_path: "{{ factorio_config_path }}/server-settings.json"
+  when:
+    - factorio_legacy_server_settings_path is not defined
+    - factorio_legacy_server_settings_present | default(false) | bool
+    - factorio_config_server_settings.stat.exists | default(false)
+  changed_when: false
+
+- name: Load legacy server-settings.json when present
+  ansible.builtin.slurp:
+    src: "{{ factorio_legacy_server_settings_path }}"
+  register: factorio_legacy_settings_slurp
+  when: factorio_legacy_server_settings_path is defined
+  changed_when: false
+
+- name: Parse legacy server-settings.json
+  ansible.builtin.set_fact:
+    factorio_legacy_server_settings: "{{ factorio_legacy_settings_slurp.content | b64decode | from_json }}"
+  when:
+    - factorio_legacy_server_settings_path is defined
+    - factorio_legacy_settings_slurp.content is defined
+  changed_when: false
+
+- name: Ensure migration backup directory exists
+  ansible.builtin.file:
+    path: "{{ factorio_backup_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: factorio_legacy_layout_detected | bool
+
+- name: Find existing pre-migration backups
+  ansible.builtin.find:
+    paths: "{{ factorio_backup_dir }}"
+    patterns: "factorio-pre-migrate-*.tar.gz"
+    file_type: file
+  register: factorio_existing_migration_backups
+  when: factorio_legacy_layout_detected | bool
+  changed_when: false
+
+- name: Stat migration backup source paths
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ factorio_saves_path }}"
+    - "{{ factorio_mods_path }}"
+    - "{{ factorio_install_root }}/server-settings.json"
+    - "{{ factorio_install_root }}/data/server-settings.json"
+    - "{{ factorio_install_root }}/data/server-adminlist.json"
+    - "{{ factorio_install_root }}/data/server-whitelist.json"
+    - "{{ factorio_install_root }}/data/server-banlist.json"
+    - "{{ factorio_install_root }}/map-gen-settings.json"
+    - "{{ factorio_install_root }}/map-settings.json"
+    - "{{ factorio_install_root }}/mod-list.json"
+    - "{{ factorio_mods_path }}/mod-list.json"
+  register: factorio_migration_backup_path_stats
+  when: factorio_legacy_layout_detected | bool
+  changed_when: false
+
+- name: Build migration backup archive destination
+  ansible.builtin.set_fact:
+    factorio_migration_backup_paths: >-
+      {{
+        factorio_migration_backup_path_stats.results | default([])
+        | selectattr('stat.exists', 'defined')
+        | selectattr('stat.exists')
+        | map(attribute='item')
+        | list
+      }}
+    factorio_migration_backup_archive: >-
+      {{ factorio_backup_dir }}/factorio-pre-migrate-{{
+        ansible_date_time.date | replace('-', '')
+      }}-{{ ansible_date_time.hour }}{{ ansible_date_time.minute }}{{ ansible_date_time.second }}.tar.gz
+  when: factorio_legacy_layout_detected | bool
+  changed_when: false
+
+- name: Archive saves, mods and settings before migration
+  ansible.builtin.command:
+    argv: "{{ ['tar', 'czf', factorio_migration_backup_archive] + factorio_migration_backup_paths }}"
+  when:
+    - factorio_legacy_layout_detected | bool
+    - factorio_migration_backup_paths | length > 0
+    - factorio_existing_migration_backups.matched | default(0) | int == 0
+
+- name: Stat legacy data directory JSON files before relocation
+  ansible.builtin.stat:
+    path: "{{ factorio_install_root }}/data/{{ item }}"
+  loop:
+    - server-settings.json
+    - server-adminlist.json
+    - server-whitelist.json
+    - server-banlist.json
+  register: factorio_legacy_data_json_stats
+  when: factorio_legacy_layout_detected | bool
+  changed_when: false
+
+- name: Copy legacy data JSON into config path without overwriting
+  ansible.builtin.copy:
+    src: "{{ item.stat.path }}"
+    dest: "{{ factorio_config_path }}/{{ item.item }}"
+    remote_src: true
+    force: false
+    owner: "{{ factorio_service_user }}"
+    group: "{{ factorio_service_group }}"
+    mode: "0640"
+  loop: "{{ factorio_legacy_data_json_stats.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when:
+    - factorio_legacy_layout_detected | bool
+    - item.stat.exists | default(false)
+
+- name: Query legacy Factorio binary version
+  ansible.builtin.command:
+    argv:
+      - "{{ factorio_install_root }}/bin/x64/factorio"
+      - --version
+  register: factorio_legacy_version_cmd
+  changed_when: false
+  failed_when: false
+  when: factorio_legacy_flat_binary_present | bool
+
+- name: Set legacy version label for archival path
+  ansible.builtin.set_fact:
+    factorio_legacy_version_label: >-
+      {{
+        (
+          factorio_legacy_version_cmd.stdout | default('')
+          | regex_findall('Factorio ([0-9.]+)')
+          | first
+          | default('unknown', true)
+        )
+      }}
+  when: factorio_legacy_flat_binary_present | bool
+  changed_when: false
+
+- name: Use unknown legacy version label when version is not detected
+  ansible.builtin.set_fact:
+    factorio_legacy_version_label: unknown
+  when:
+    - factorio_legacy_layout_detected | bool
+    - factorio_legacy_version_label is not defined
+  changed_when: false
+
+- name: Define legacy relocated install path
+  ansible.builtin.set_fact:
+    factorio_legacy_relocated_root: >-
+      {{ factorio_versions_path }}/legacy-{{ factorio_legacy_version_label | default('unknown') }}/factorio
+  when: factorio_legacy_layout_detected | bool
+  changed_when: false
+
+- name: Stat flat legacy bin directory
+  ansible.builtin.stat:
+    path: "{{ factorio_install_root }}/bin"
+  register: factorio_legacy_flat_bin_dir
+  when: factorio_legacy_layout_detected | bool
+  changed_when: false
+
+- name: Ensure legacy versioned install parent directory exists
+  ansible.builtin.file:
+    path: "{{ factorio_legacy_relocated_root | dirname }}"
+    state: directory
+    owner: "{{ factorio_service_user }}"
+    group: "{{ factorio_service_group }}"
+    mode: "0755"
+  when:
+    - factorio_legacy_layout_detected | bool
+    - factorio_legacy_flat_bin_dir.stat.exists | default(false)
+    - factorio_legacy_relocated_root is defined
+
+- name: Create legacy versioned factorio root directory
+  ansible.builtin.file:
+    path: "{{ factorio_legacy_relocated_root }}"
+    state: directory
+    owner: "{{ factorio_service_user }}"
+    group: "{{ factorio_service_group }}"
+    mode: "0755"
+  when:
+    - factorio_legacy_layout_detected | bool
+    - factorio_legacy_flat_bin_dir.stat.exists | default(false)
+    - factorio_legacy_relocated_root is defined
+
+- name: Relocate legacy bin directory into versions tree
+  ansible.builtin.command:
+    argv:
+      - mv
+      - "{{ factorio_install_root }}/bin"
+      - "{{ factorio_legacy_relocated_root }}/bin"
+  args:
+    creates: "{{ factorio_legacy_relocated_root }}/bin/x64/factorio"
+  when:
+    - factorio_legacy_layout_detected | bool
+    - factorio_legacy_flat_bin_dir.stat.exists | default(false)
+    - factorio_legacy_relocated_root is defined
+
+- name: Stat flat legacy data directory
+  ansible.builtin.stat:
+    path: "{{ factorio_install_root }}/data"
+  register: factorio_legacy_flat_data_dir
+  when: factorio_legacy_layout_detected | bool
+  changed_when: false
+
+- name: Relocate legacy data directory into versions tree
+  ansible.builtin.command:
+    argv:
+      - mv
+      - "{{ factorio_install_root }}/data"
+      - "{{ factorio_legacy_relocated_root }}/data"
+  args:
+    creates: "{{ factorio_legacy_relocated_root }}/data"
+  when:
+    - factorio_legacy_layout_detected | bool
+    - factorio_legacy_flat_data_dir.stat.exists | default(false)
+    - factorio_legacy_relocated_root is defined
+
+- name: Remove legacy factorio-init checkout
+  ansible.builtin.file:
+    path: /opt/factorio-init
+    state: absent
+  when: factorio_remove_legacy | bool
+
+- name: Remove legacy factorio-updater checkout
+  ansible.builtin.file:
+    path: /opt/factorio-updater
+    state: absent
+  when: factorio_remove_legacy | bool
+
+- name: Remove legacy factorio-mods-manager checkout
+  ansible.builtin.file:
+    path: /opt/factorio-mods-manager
+    state: absent
+  when: factorio_remove_legacy | bool

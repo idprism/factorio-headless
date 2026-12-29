@@ -1,0 +1,25 @@
+---
+- name: Load portal mod API fixture {{ item.label }}
+  ansible.builtin.set_fact:
+    factorio_resolved_version: "{{ item.factorio_resolved_version }}"
+    factorio_server_major_minor: "{{ item.factorio_server_major_minor }}"
+    factorio_portal_mod: "{{ item.mod_spec }}"
+    factorio_portal_mod_api:
+      json: "{{ item.api_json }}"
+    factorio_portal_chosen_release: null
+  changed_when: false
+
+- name: Pick portal release for fixture {{ item.label }}
+  ansible.builtin.include_tasks: mods_portal_pick_release.yml
+
+- name: Assert portal compatibility expectation {{ item.label }}
+  ansible.builtin.assert:
+    that:
+      - >-
+        (
+          factorio_portal_chosen_release is not none
+          and factorio_portal_chosen_release.version is defined
+        ) == (item.expect_compatible | bool)
+    fail_msg: >-
+      Fixture {{ item.label }}: expected compatible={{ item.expect_compatible }},
+      chosen={{ factorio_portal_chosen_release | default('none') }}.
