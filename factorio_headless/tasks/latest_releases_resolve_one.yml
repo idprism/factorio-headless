@@ -1,0 +1,16 @@
+---
+- name: Select API channel {{ item.selector }}
+  ansible.builtin.set_fact:
+    factorio_version_selector: "{{ item.selector }}"
+  changed_when: false
+
+- name: Resolve headless version from API fixture {{ item.selector }}
+  ansible.builtin.include_tasks: resolve_version_from_api.yml
+
+- name: Assert headless version matches fixture for {{ item.selector }}
+  ansible.builtin.assert:
+    that:
+      - factorio_resolved_version == item.expect
+    fail_msg: >-
+      factorio_version {{ item.selector | quote }} should resolve to {{ item.expect }},
+      got {{ factorio_resolved_version | default('') }}.

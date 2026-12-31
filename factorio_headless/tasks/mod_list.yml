@@ -1,0 +1,170 @@
+---
+- name: Merge built-in mod overrides with role defaults
+  ansible.builtin.set_fact:
+    factorio_effective_builtin_mods: >-
+      {{ factorio_builtin_mods_defaults
+         | combine(factorio_builtin_mods | default({}), recursive=true) }}
+  changed_when: false
+
+- name: Collect managed mod names (built-ins and portal)
+  ansible.builtin.set_fact:
+    factorio_managed_mod_names: >-
+      {{
+        (factorio_effective_builtin_mods.keys() | list)
+        + (factorio_portal_mods | map(attribute='name') | list)
+        | unique
+      }}
+  changed_when: false
+
+- name: Initialize desired mod-list entries from built-ins
+  ansible.builtin.set_fact:
+    factorio_desired_mod_entries: []
+  changed_when: false
+
+- name: Add built-in mods to desired mod-list
+  ansible.builtin.set_fact:
+    factorio_desired_mod_entries: >-
+      {{
+        factorio_desired_mod_entries
+        + [{'name': item.0, 'enabled': item.1.enabled | bool}]
+      }}
+  loop: "{{ factorio_effective_builtin_mods | dictsort }}"
+  loop_control:
+    label: "{{ item.0 }}"
+  changed_when: false
+
+- name: Add portal mods to desired mod-list
+  ansible.builtin.set_fact:
+    factorio_desired_mod_entries: >-
+      {{
+        factorio_desired_mod_entries
+        + [{'name': item.name, 'enabled': item.enabled | default(true) | bool}]
+      }}
+  loop: "{{ factorio_portal_mods }}"
+  loop_control:
+    label: "{{ item.name }}"
+  changed_when: false
+
+- name: Stat existing mod-list.json
+  ansible.builtin.stat:
+    path: "{{ factorio_mods_path }}/mod-list.json"
+  register: factorio_mod_list_stat
+  changed_when: false
+
+- name: Read existing mod-list.json
+  ansible.builtin.slurp:
+    src: "{{ factorio_mods_path }}/mod-list.json"
+  register: factorio_mod_list_slurp
+  when: factorio_mod_list_stat.stat.exists | bool
+  changed_when: false
+
+- name: Parse existing mod-list entries
+  ansible.builtin.set_fact:
+    factorio_existing_mod_entries: >-
+      {{
+        (factorio_mod_list_slurp.content | b64decode | from_json).mods | default([])
+        if (factorio_mod_list_stat.stat.exists | bool)
+        else []
+      }}
+  changed_when: false
+
+- name: Find mod archives on disk
+  ansible.builtin.find:
+    paths: "{{ factorio_mods_path }}"
+    patterns: "*.zip"
+    file_type: file
+  register: factorio_mod_archives
+  changed_when: false
+
+- name: Derive mod names from archives on disk
+  ansible.builtin.set_fact:
+    factorio_mod_names_on_disk: >-
+      {{
+        factorio_mod_archives.files | default([])
+        | map(attribute='path')
+        | map('basename')
+        | map('regex_replace', '\\.zip$', '')
+        | map('regex_replace', '_([0-9].*)$', '')
+        | list
+        | unique
+      }}
+  changed_when: false
+
+- name: Preserve unmanaged mod-list entries for mods present on disk
+  ansible.builtin.set_fact:
+    factorio_preserved_mod_entries: >-
+      {{
+        factorio_existing_mod_entries
+        | rejectattr('name', 'in', factorio_managed_mod_names)
+        | selectattr('name', 'in', factorio_mod_names_on_disk)
+        | list
+      }}
+  changed_when: false
+
+- name: Append preserved unmanaged mods to desired mod-list
+  ansible.builtin.set_fact:
+    factorio_desired_mod_entries: >-
+      {{ factorio_desired_mod_entries + factorio_preserved_mod_entries }}
+  when: factorio_preserved_mod_entries | length > 0
+  changed_when: false
+
+- name: Initialize normalized mod-list signatures
+  ansible.builtin.set_fact:
+    factorio_normalized_desired_mod_entries: []
+    factorio_normalized_existing_mod_entries: []
+  changed_when: false
+
+- name: Normalize desired mod-list entries for comparison
+  ansible.builtin.set_fact:
+    factorio_normalized_desired_mod_entries: >-
+      {{
+        factorio_normalized_desired_mod_entries
+        + [{'name': item.name, 'enabled': item.enabled | bool}]
+      }}
+  loop: "{{ factorio_desired_mod_entries }}"
+  loop_control:
+    label: "{{ item.name }}"
+  changed_when: false
+
+- name: Normalize existing mod-list entries for comparison
+  ansible.builtin.set_fact:
+    factorio_normalized_existing_mod_entries: >-
+      {{
+        factorio_normalized_existing_mod_entries
+        + [{'name': item.name, 'enabled': item.enabled | bool}]
+      }}
+  loop: "{{ factorio_existing_mod_entries }}"
+  loop_control:
+    label: "{{ item.name }}"
+  changed_when: false
+
+- name: Decide whether mod-list.json content must change
+  ansible.builtin.set_fact:
+    factorio_mod_list_needs_update: >-
+      {{
+        (factorio_normalized_desired_mod_entries | sort(attribute='name') | to_json)
+        != (factorio_normalized_existing_mod_entries | sort(attribute='name') | to_json)
+      }}
+  changed_when: false
+
+- name: Stop Factorio service before reconciling mod-list.json
+  ansible.builtin.systemd:
+    name: factorio
+    daemon_reload: true
+    state: stopped
+  when:
+    - factorio_mod_list_needs_update | bool
+    - factorio_manage_systemd_service | default(true) | bool
+    - factorio_systemd_manage_service_state | default(true) | bool
+    - not ansible_check_mode | bool
+  failed_when: false
+
+- name: Write reconciled mod-list.json when content differs
+  ansible.builtin.copy:
+    dest: "{{ factorio_mods_path }}/mod-list.json"
+    owner: "{{ factorio_service_user }}"
+    group: "{{ factorio_service_group }}"
+    mode: "0640"
+    content: "{{ {'mods': factorio_normalized_desired_mod_entries} | to_nice_json }}\n"
+  notify: restart factorio
+  when: factorio_mod_list_needs_update | bool

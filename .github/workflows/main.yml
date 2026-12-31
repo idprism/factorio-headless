@@ -1,68 +1,227 @@
-# This is a basic workflow to help you get started with Actions
+---
+name: CI
 
-name: CI Linting
-
-# Controls when the action will run. 
 on:
-  # Triggers the workflow on push or pull request events but only for the master branch
   push:
-    branches: [ master ]
+    branches: [master]
   pull_request:
-    branches: [ master ]
-
-  # Allows you to run this workflow manually from the Actions tab
+    branches: [master]
   workflow_dispatch:
 
-# A workflow run is made up of one or more jobs that can run sequentially or in parallel
 jobs:
-  # This workflow contains a single job called "build"
-  build:
-    # The type of runner that the job will run on
+  lint:
     runs-on: ubuntu-latest
-
-    # Steps represent a sequence of tasks that will be executed as part of the job
     steps:
-      # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
-      - uses: actions/checkout@v2
+      - name: Check out repository
+        uses: actions/checkout@v4
 
-      # Runs a single command using the runners shell
-      - name: Lint role
-        uses: ansible/ansible-lint-action@master
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
-        # [required]
-        # Paths to ansible files (i.e., playbooks, tasks, handlers etc..)
-        # or valid Ansible directories according to the Ansible role
-        # directory structure.
-        # If you want to lint multiple ansible files, use the following syntax
-        # targets: |
-        #   playbook_1.yml
-        #   playbook_2.yml
-          targets: "./factorio-localhost.yml"
-          # [optional]
-          # Arguments to override a package and its version to be set explicitly.
-          # Must follow the example syntax.
-          #override-deps: |
-          #  ansible==2.9
-          #  ansible-lint==4.2.0
-          # [optional]
-          # Arguments to be passed to the ansible-lint
-          # Options:
-          #   -q                    quieter, although not silent output
-          #   -p                    parseable output in the format of pep8
-          #   --parseable-severity  parseable output including severity of rule
-          #   -r RULESDIR           specify one or more rules directories using one or
-          #                         more -r arguments. Any -r flags override the default
-          #                         rules in ansiblelint/rules, unless -R is also used.
-          #   -R                    Use default rules in ansiblelint/rules in addition to
-          #                         any extra
-          #                         rules directories specified with -r. There is no need
-          #                         to specify this if no -r flags are used
-          #   -t TAGS               only check rules whose id/tags match these values
-          #   -x SKIP_LIST          only check rules whose id/tags do not match these
-          #                         values
-          #   --nocolor             disable colored output
-          #   --exclude=EXCLUDE_PATHS
-          #                         path to directories or files to skip. This option is
-          #                         repeatable.
-          #   -c C                  Specify configuration file to use. Defaults to ".ansible-lint"
-          args: ""
+          python-version: "3.12"
+
+      - name: Install Ansible tooling
+        run: |
+          python -m pip install --upgrade pip
+          pip install ansible ansible-lint yamllint
+          ansible-galaxy collection install -r requirements.yml
+
+      - name: yamllint
+        run: yamllint .
+
+      - name: ansible-lint
+        run: >-
+          ansible-lint factorio-localhost.yml factorio_headless ci/playbook.yml
+          ci/portal-url-assert.yml ci/latest-releases-assert.yml ci/portal-mod-compat-assert.yml
+          ci/playbook-migrate.yml ci/playbook-migrate-seed.yml ci/playbook-unit-assert.yml
+          ci/playbook-exec-smoke.yml ci/active-version-assert.yml ci/playbook-vault-free.yml
+          ci/playbook-builtin-merge-assert.yml
+
+      - name: ansible-playbook syntax-check
+        run: |
+          ansible-playbook -i inventory factorio-localhost.yml --syntax-check
+          ansible-playbook -i ci/inventory ci/playbook.yml --syntax-check
+          ansible-playbook -i ci/inventory ci/playbook-migrate.yml --syntax-check
+          ansible-playbook -i ci/inventory ci/playbook-migrate-seed.yml --syntax-check
+          ansible-playbook -i ci/inventory ci/latest-releases-assert.yml --syntax-check
+          ansible-playbook -i ci/inventory ci/portal-mod-compat-assert.yml --syntax-check
+          ansible-playbook -i ci/inventory ci/playbook-unit-assert.yml --syntax-check
+          ansible-playbook -i ci/inventory ci/playbook-exec-smoke.yml --syntax-check
+          ansible-playbook -i ci/inventory ci/active-version-assert.yml --syntax-check
+          ansible-playbook -i ci/inventory ci/playbook-vault-free.yml --syntax-check
+          ansible-playbook -i ci/inventory ci/playbook-builtin-merge-assert.yml --syntax-check
+
+      - name: Vault-free playbook check mode (no vault password)
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/workspace" -w /workspace rockylinux:9 bash -ec '
+            dnf install -y python3-pip python3 tar xz which glibc-langpack-en util-linux >/dev/null
+            python3 -m pip install ansible
+            ansible-galaxy collection install -r requirements.yml
+            ansible-playbook -i ci/inventory ci/playbook-vault-free.yml -e factorio_version=2.1.28 --check
+          '
+
+      - name: Portal mod download URL fixture assertion
+        run: ansible-playbook -i ci/inventory ci/portal-url-assert.yml
+
+      - name: Latest-releases version resolution fixture assertion
+        run: ansible-playbook -i ci/inventory ci/latest-releases-assert.yml
+
+      - name: Portal mod compatibility fixture assertion
+        run: ansible-playbook -i ci/inventory ci/portal-mod-compat-assert.yml
+
+      - name: Active version parsing fixture assertion
+        run: ansible-playbook -i ci/inventory ci/active-version-assert.yml
+
+      - name: Systemd unit template fixture assertion
+        run: ansible-playbook -i ci/inventory ci/playbook-unit-assert.yml
+
+  idempotence:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - rockylinux:9
+          - rockylinux:10
+          - fedora:latest
+    container:
+      image: ${{ matrix.image }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Ansible and role prerequisites
+        run: |
+          dnf install -y python3-pip python3 tar xz which glibc-langpack-en util-linux
+          if [ -r /etc/fedora-release ]; then dnf install -y python3-libdnf5; fi
+          python3 -m pip install ansible
+          ansible-galaxy collection install -r requirements.yml || { sleep 15; ansible-galaxy collection install -r requirements.yml; }
+
+      - name: Portal mod download URL fixture assertion
+        run: ansible-playbook -i ci/inventory ci/portal-url-assert.yml
+
+      - name: Latest-releases version resolution fixture assertion
+        run: ansible-playbook -i ci/inventory ci/latest-releases-assert.yml
+
+      - name: Portal mod compatibility fixture assertion
+        run: ansible-playbook -i ci/inventory ci/portal-mod-compat-assert.yml
+
+      - name: Active version parsing fixture assertion
+        run: ansible-playbook -i ci/inventory ci/active-version-assert.yml
+
+      - name: Systemd unit template fixture assertion
+        run: ansible-playbook -i ci/inventory ci/playbook-unit-assert.yml
+
+      - name: Dry-run on fresh host
+        run: ansible-playbook -i ci/inventory ci/playbook.yml -e factorio_version=2.1.27 --check --diff
+
+      - name: Vault-free playbook apply (no vault password)
+        run: ansible-playbook -i ci/inventory ci/playbook-vault-free.yml -e factorio_version=2.1.27 --diff
+
+      - name: Check mode after install must be quiet
+        run: |
+          set -o pipefail
+          ansible-playbook -i ci/inventory ci/playbook-vault-free.yml -e factorio_version=2.1.27 --check 2>&1 | tee /tmp/check-after-install.log
+          recap=$(grep '^localhost' /tmp/check-after-install.log | tail -1)
+          echo "$recap"
+          echo "$recap" | grep -q 'changed=0' && ! echo "$recap" | grep -qE 'changed=[1-9][0-9]*'
+
+      - name: Tagged update must install newer pin
+        run: |
+          set -o pipefail
+          ansible-playbook -i ci/inventory ci/playbook.yml --tags update -e factorio_version=2.1.28 --diff 2>&1 | tee /tmp/tag-update.log
+          recap=$(grep '^localhost' /tmp/tag-update.log | tail -1)
+          echo "$recap"
+          echo "$recap" | grep -qE 'changed=[1-9][0-9]*'
+
+      - name: Systemd unit and Factorio CLI smoke
+        run: ansible-playbook -i ci/inventory ci/playbook-exec-smoke.yml
+
+      - name: Tagged mods must reconcile mod-list with save present
+        run: |
+          set -o pipefail
+          ansible-playbook -i ci/inventory ci/playbook.yml --tags mods -e @ci/builtin-mods-quality-only.yml --diff 2>&1 | tee /tmp/tag-mods.log
+          recap=$(grep '^localhost' /tmp/tag-mods.log | tail -1)
+          echo "$recap"
+          echo "$recap" | grep -qE 'changed=[1-9][0-9]*'
+
+      - name: Partial built-in override keeps default mods
+        run: ansible-playbook -i ci/inventory ci/playbook-builtin-merge-assert.yml
+
+      - name: Perturb mod-list.json formatting only
+        run: |
+          python3 -c "import json; p='/opt/factorio/mods/mod-list.json'; d=json.load(open(p)); open(p,'w').write(json.dumps(d, indent=4, sort_keys=True)+'\n')"
+          chown factorio:factorio /opt/factorio/mods/mod-list.json
+          chmod 0640 /opt/factorio/mods/mod-list.json
+
+      - name: Tagged mods after formatting must be unchanged
+        run: |
+          set -o pipefail
+          ansible-playbook -i ci/inventory ci/playbook.yml --tags mods -e @ci/builtin-mods-quality-only.yml --check --diff 2>&1 | tee /tmp/tag-mods-format.log
+          recap=$(grep '^localhost' /tmp/tag-mods-format.log | tail -1)
+          echo "$recap"
+          echo "$recap" | grep -q 'changed=0' && ! echo "$recap" | grep -qE 'changed=[1-9][0-9]*'
+
+      - name: Tagged mods second apply must be unchanged
+        run: |
+          set -o pipefail
+          ansible-playbook -i ci/inventory ci/playbook.yml --tags mods -e @ci/builtin-mods-quality-off.yml --diff 2>&1 | tee /tmp/tag-mods-idem.log
+          recap=$(grep '^localhost' /tmp/tag-mods-idem.log | tail -1)
+          echo "$recap"
+          echo "$recap" | grep -q 'changed=0' && ! echo "$recap" | grep -qE 'changed=[1-9][0-9]*'
+
+      - name: Restore default built-in mods
+        run: |
+          set -o pipefail
+          ansible-playbook -i ci/inventory ci/playbook.yml --tags mods --diff 2>&1 | tee /tmp/tag-mods-restore-defaults.log
+          recap=$(grep '^localhost' /tmp/tag-mods-restore-defaults.log | tail -1)
+          echo "$recap"
+          echo "$recap" | grep -qE 'changed=[1-9][0-9]*'
+
+      - name: Full apply after mod-list formatting must be unchanged
+        run: |
+          set -o pipefail
+          ansible-playbook -i ci/inventory ci/playbook.yml -e factorio_version=2.1.28 --diff 2>&1 | tee /tmp/idempotence-format.log
+          recap=$(grep '^localhost' /tmp/idempotence-format.log | tail -1)
+          echo "$recap"
+          echo "$recap" | grep -q 'changed=0' && ! echo "$recap" | grep -qE 'changed=[1-9][0-9]*'
+
+      - name: Second full apply must be unchanged
+        run: |
+          set -o pipefail
+          ansible-playbook -i ci/inventory ci/playbook.yml -e factorio_version=2.1.28 --check 2>&1 | tee /tmp/idempotence-check.log
+          recap=$(grep '^localhost' /tmp/idempotence-check.log | tail -1)
+          echo "$recap"
+          echo "$recap" | grep -q 'changed=0' && ! echo "$recap" | grep -qE 'changed=[1-9][0-9]*'
+          ansible-playbook -i ci/inventory ci/playbook.yml -e factorio_version=2.1.28 --diff 2>&1 | tee /tmp/idempotence.log
+          recap=$(grep '^localhost' /tmp/idempotence.log | tail -1)
+          echo "$recap"
+          echo "$recap" | grep -q 'changed=0' && ! echo "$recap" | grep -qE 'changed=[1-9][0-9]*'
+
+  migrate-rocky:
+    runs-on: ubuntu-latest
+    container:
+      image: rockylinux:9
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Ansible and role prerequisites
+        run: |
+          dnf install -y python3-pip python3 tar xz which glibc-langpack-en util-linux
+          python3 -m pip install ansible
+          ansible-galaxy collection install -r requirements.yml || { sleep 15; ansible-galaxy collection install -r requirements.yml; }
+
+      - name: Seed legacy factorio-init layout
+        run: ansible-playbook -i ci/inventory ci/playbook-migrate-seed.yml --diff
+
+      - name: Legacy migration first apply
+        run: ansible-playbook -i ci/inventory ci/playbook-migrate.yml --diff
+
+      - name: Legacy migration second apply must be unchanged
+        run: |
+          set -o pipefail
+          ansible-playbook -i ci/inventory ci/playbook-migrate.yml --diff 2>&1 | tee /tmp/migrate-idempotence.log
+          recap=$(grep '^localhost' /tmp/migrate-idempotence.log | tail -1)
+          echo "$recap"
+          echo "$recap" | grep -q 'changed=0' && ! echo "$recap" | grep -qE 'changed=[1-9][0-9]*'

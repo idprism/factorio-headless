@@ -1,0 +1,27 @@
+---
+- name: Fetch portal mod metadata for {{ factorio_portal_mod.name }}
+  ansible.builtin.uri:
+    url: "https://mods.factorio.com/api/mods/{{ factorio_portal_mod.name }}/full"
+    return_content: true
+    status_code: 200
+  register: factorio_portal_mod_api
+  check_mode: false
+
+- name: Pick compatible portal release for {{ factorio_portal_mod.name }}
+  ansible.builtin.include_tasks: mods_portal_pick_release.yml
+
+- name: Record incompatible portal mod {{ factorio_portal_mod.name }}
+  ansible.builtin.set_fact:
+    factorio_update_incompatible_mods: >-
+      {{
+        factorio_update_incompatible_mods
+        + (
+          [factorio_portal_mod.name]
+          if (
+            factorio_portal_chosen_release is none
+            or factorio_portal_chosen_release.version is not defined
+          )
+          else []
+        )
+      }}
+  changed_when: false

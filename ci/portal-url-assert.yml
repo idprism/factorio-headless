@@ -1,0 +1,8 @@
+---
+- name: Portal mod download URL encoding fixture
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Run portal mod download URL fixture assertions
+      ansible.builtin.import_tasks: ../factorio_headless/tasks/mods_portal_download_url_assert.yml

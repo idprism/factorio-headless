@@ -1,0 +1,12 @@
+---
+- name: Factorio systemd unit fixture
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../factorio_headless/defaults/main.yml
+  tasks:
+    - name: Run systemd unit assertions
+      ansible.builtin.include_role:
+        name: factorio_headless
+        tasks_from: unit_assert.yml

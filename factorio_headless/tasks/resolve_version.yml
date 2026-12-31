@@ -1,0 +1,55 @@
+---
+- name: Normalize Factorio version selector
+  ansible.builtin.set_fact:
+    factorio_version_selector: >-
+      {{
+        (
+          (factorio_version | default('latest', true) | string | trim)
+          if ((factorio_version | default('latest', true) | string | trim) | length > 0)
+          else 'latest'
+        )
+      }}
+  changed_when: false
+
+- name: Query Factorio latest releases API
+  ansible.builtin.uri:
+    url: https://factorio.com/api/latest-releases
+    return_content: true
+    status_code: 200
+  register: factorio_latest_releases
+  when: factorio_version_selector in ['latest', 'stable', 'experimental']
+  check_mode: false
+
+- name: Resolve headless version from latest-releases API
+  ansible.builtin.include_tasks: resolve_version_from_api.yml
+  when: factorio_version_selector in ['latest', 'stable', 'experimental']
+
+- name: Set resolved Factorio version from pin
+  ansible.builtin.set_fact:
+    factorio_resolved_version: "{{ factorio_version_selector }}"
+  when: factorio_version_selector not in ['latest', 'stable', 'experimental']
+  changed_when: false
+
+- name: Define archive naming for Linux x64 headless
+  ansible.builtin.set_fact:
+    factorio_archive_basename: "factorio-headless_linux_{{ factorio_resolved_version }}.tar.xz"
+    factorio_version_install_dir: "{{ factorio_versions_path }}/{{ factorio_resolved_version }}"
+    factorio_version_binary_dir: "{{ factorio_versions_path }}/{{ factorio_resolved_version }}/factorio"
+  changed_when: false
+
+- name: Stat current installation symlink
+  ansible.builtin.stat:
+    path: "{{ factorio_current_path }}"
+  register: factorio_current_symlink
+
+- name: Derive currently active Factorio version
+  ansible.builtin.set_fact:
+    factorio_active_version: "{{ (factorio_current_symlink.stat.lnk_target | default('')).split('/')[-2] }}"
+  when: factorio_current_symlink.stat.exists and factorio_current_symlink.stat.islnk
+  changed_when: false
+
+- name: Assume no active version when symlink missing
+  ansible.builtin.set_fact:
+    factorio_active_version: ""
+  when: not (factorio_current_symlink.stat.exists and factorio_current_symlink.stat.islnk)
+  changed_when: false

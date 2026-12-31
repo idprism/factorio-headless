@@ -1,0 +1,7 @@
+---
+- name: Allow Factorio UDP port in firewalld
+  ansible.posix.firewalld:
+    port: "{{ factorio_server_port }}/udp"
+    permanent: true
+    immediate: true
+    state: enabled

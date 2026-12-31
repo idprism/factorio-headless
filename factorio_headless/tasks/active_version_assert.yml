@@ -1,0 +1,22 @@
+---
+- name: Assert symlink target parses to a real version label
+  ansible.builtin.set_fact:
+    factorio_ci_symlink_target: /opt/factorio/versions/2.1.28/factorio
+  changed_when: false
+  tags: [ci]
+
+- name: Derive active version from fixture symlink target
+  ansible.builtin.set_fact:
+    factorio_ci_parsed_active_version: "{{ factorio_ci_symlink_target.split('/')[-2] }}"
+  changed_when: false
+  tags: [ci]
+
+- name: Assert active version is not a broken regex backreference
+  ansible.builtin.assert:
+    that:
+      - factorio_ci_parsed_active_version == '2.1.28'
+      - factorio_ci_parsed_active_version != '\\1'
+    fail_msg: >-
+      Active Factorio version must be parsed from the current symlink path, not a
+      literal backreference (got {{ factorio_ci_parsed_active_version | default('') }}).
+  tags: [ci]

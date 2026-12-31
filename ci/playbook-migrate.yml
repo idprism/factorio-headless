@@ -1,0 +1,53 @@
+---
+- name: Legacy factorio-init migration CI
+  hosts: localhost
+  become: true
+  vars:
+    factorio_manage_systemd_service: true
+    factorio_systemd_manage_service_state: false
+  pre_tasks:
+    - name: Ensure systemd unit directory exists for migration CI
+      ansible.builtin.file:
+        path: /etc/systemd/system
+        state: directory
+        mode: "0755"
+  roles:
+    - role: factorio_headless
+  post_tasks:
+    - name: Assert migration preserved old save
+      ansible.builtin.stat:
+        path: /opt/factorio/saves/old.zip
+      register: factorio_ci_old_save
+
+    - name: Assert migration backup archive exists
+      ansible.builtin.find:
+        paths: /var/backups/factorio
+        patterns: factorio-pre-migrate-*.tar.gz
+        file_type: file
+      register: factorio_ci_migration_backups
+
+    - name: Assert legacy binary was relocated under versions
+      ansible.builtin.stat:
+        path: /opt/factorio/versions/legacy-1.1.110/factorio/bin/x64/factorio
+      register: factorio_ci_relocated_binary
+
+    - name: Assert migrated admin list is in config path
+      ansible.builtin.stat:
+        path: /opt/factorio/config/server-adminlist.json
+      register: factorio_ci_migrated_adminlist
+
+    - name: Read Factorio systemd unit for list file flags
+      ansible.builtin.slurp:
+        src: /etc/systemd/system/factorio.service
+      register: factorio_ci_unit_slurp
+
+    - name: Verify legacy migration outcomes
+      ansible.builtin.assert:
+        that:
+          - factorio_ci_old_save.stat.exists
+          - factorio_ci_migration_backups.matched | int > 0
+          - factorio_ci_relocated_binary.stat.exists
+          - factorio_ci_migrated_adminlist.stat.exists
+          - >-
+            '--server-adminlist /opt/factorio/config/server-adminlist.json'
+            in (factorio_ci_unit_slurp.content | b64decode)

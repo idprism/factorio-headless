@@ -1,3 +1,95 @@
 ---
-# defaults file for factorio_headless
+# Factorio release: pin (e.g. "2.1.28"), "latest"/"stable" (API stable headless), or "experimental".
+factorio_version: latest
 
+factorio_install_root: /opt/factorio
+factorio_versions_path: "{{ factorio_install_root }}/versions"
+factorio_current_path: "{{ factorio_install_root }}/current"
+factorio_config_path: "{{ factorio_install_root }}/config"
+factorio_saves_path: "{{ factorio_install_root }}/saves"
+factorio_mods_path: "{{ factorio_install_root }}/mods"
+factorio_download_cache: /var/cache/factorio-headless
+factorio_backup_dir: /var/backups/factorio
+factorio_update_ignore_incompatible_mods: false
+
+# Legacy factorio-init migration
+factorio_preserve_legacy_server_settings: true
+factorio_remove_legacy: false
+
+# When not null, template server-adminlist.json; when null, keep a migrated or existing file.
+factorio_server_adminlist: null
+
+factorio_service_user: factorio
+factorio_service_group: factorio
+factorio_service_uid: null
+factorio_service_gid: null
+
+factorio_server_port: 34197
+factorio_save_name: world
+
+factorio_service_enabled: true
+factorio_service_state: started
+
+factorio_manage_firewalld: false
+factorio_manage_systemd_service: true
+# When false, only install the unit file (no daemon-reload / enable / start).
+factorio_systemd_manage_service_state: true
+
+# Mod portal entries: name (required), version (optional pin), enabled (default true).
+factorio_portal_mods: []
+
+# Built-in Space Age / 2.x expansion mods (shipped with headless). Full defaults below;
+# factorio_builtin_mods overlays only the keys you set.
+factorio_builtin_mods_defaults:
+  base:
+    enabled: true
+  elevated-rails:
+    enabled: true
+  quality:
+    enabled: true
+  space-age:
+    enabled: true
+  recycler:
+    enabled: true
+
+factorio_builtin_mods: {}
+
+# When true, merge factorio_account_* into server-settings.json (requires vault vars).
+factorio_apply_account_to_server_settings: false
+
+factorio_map_gen_settings:
+  terrain_segmentation: normal
+  water: normal
+  width: 0
+  height: 0
+  starting_area: normal
+  peaceful_mode: false
+  autoplace_controls: {}
+  seed: null
+
+factorio_server_settings:
+  name: Factorio Headless
+  description: ""
+  tags: []
+  max_players: 0
+  visibility:
+    public: false
+    lan: true
+  username: ""
+  token: ""
+  game_password: ""
+  require_user_verification: true
+  max_upload_in_kilobytes_per_second: 0
+  max_upload_slots: 5
+  minimum_latency_in_ticks: 0
+  ignore_player_limit_for_joining: false
+  allow_commands: admins-only
+  autosave_interval: 10
+  autosave_slots: 5
+  afk_autokick_interval: 0
+  auto_pause: false
+  only_admins_can_pause_the_game: true
+  autosave_only_on_server: true
+  non_blocking_save: false
+  pause_when_players_connect: false
+  slot_name: ""

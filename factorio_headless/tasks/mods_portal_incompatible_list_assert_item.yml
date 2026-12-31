@@ -1,0 +1,36 @@
+---
+- name: Load incompatible-list portal mod fixture {{ item.label }}
+  ansible.builtin.set_fact:
+    factorio_resolved_version: "{{ item.factorio_resolved_version }}"
+    factorio_server_major_minor: "{{ item.factorio_server_major_minor }}"
+    factorio_portal_mod:
+      name: "{{ item.mod_name }}"
+    factorio_portal_mod_api:
+      json: "{{ item.api_json }}"
+    factorio_update_incompatible_mods: "{{ item.initial_list | default([]) }}"
+    factorio_portal_chosen_release: null
+  changed_when: false
+
+- name: Pick portal release for incompatible-list fixture {{ item.label }}
+  ansible.builtin.include_tasks: mods_portal_pick_release.yml
+
+- name: Accumulate incompatible portal mod for fixture {{ item.label }}
+  ansible.builtin.set_fact:
+    factorio_update_incompatible_mods: >-
+      {{
+        factorio_update_incompatible_mods
+        + (
+          [factorio_portal_mod.name]
+          if (
+            factorio_portal_chosen_release is none
+            or factorio_portal_chosen_release.version is not defined
+          )
+          else []
+        )
+      }}
+  changed_when: false
+
+- name: Assert incompatible portal mod list {{ item.label }}
+  ansible.builtin.assert:
+    that:
+      - factorio_update_incompatible_mods == item.expect_list

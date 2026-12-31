@@ -1,0 +1,24 @@
+---
+- name: Build fixture portal mod download URL (no network)
+  ansible.builtin.set_fact:
+    factorio_portal_fixture_download_url: >-
+      https://mods.factorio.com{{ factorio_portal_url_fixture_download_path }}?username={{
+        factorio_portal_url_fixture_username | urlencode
+      }}&token={{ factorio_portal_url_fixture_token | urlencode }}
+  vars:
+    factorio_portal_url_fixture_download_path: /download/example/abc
+    factorio_portal_url_fixture_username: u
+    factorio_portal_url_fixture_token: t&x
+  changed_when: false
+  tags: [ci]
+
+- name: Assert portal mod download URL encoding matches fixture
+  ansible.builtin.assert:
+    that:
+      - >-
+        factorio_portal_fixture_download_url
+        == 'https://mods.factorio.com/download/example/abc?username=u&token=t%26x'
+    fail_msg: >-
+      Portal mod download URL must be a GET with urlencoded username and token query
+      parameters; got {{ factorio_portal_fixture_download_url | default('') }}.
+  tags: [ci]

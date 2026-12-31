@@ -1,0 +1,97 @@
+---
+- name: Fetch published sha256 sums for target version
+  ansible.builtin.uri:
+    url: "https://factorio.com/download/sha256sums?version={{ factorio_resolved_version }}"
+    return_content: true
+    status_code: 200
+  register: factorio_sha256sums
+  check_mode: false
+
+- name: Parse sha256 for Linux x64 headless archive
+  ansible.builtin.set_fact:
+    factorio_archive_sha256: >-
+      {{
+        (
+          factorio_sha256sums.content.splitlines()
+          | select('contains', factorio_archive_basename)
+          | list
+          | first
+          | default('')
+          | split()
+          | first
+          | default('')
+        )
+      }}
+  changed_when: false
+
+- name: Assert headless archive checksum is published
+  ansible.builtin.assert:
+    that:
+      - factorio_archive_sha256 | length == 64
+    fail_msg: >-
+      Could not find sha256 for {{ factorio_archive_basename }} in Factorio published sums.
+
+- name: Stat cached tarball and installed binary
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ factorio_download_cache }}/{{ factorio_archive_basename }}"
+    - "{{ factorio_version_binary_dir }}/bin/x64/factorio"
+  register: factorio_install_paths
+  changed_when: false
+
+- name: Record tarball and binary presence
+  ansible.builtin.set_fact:
+    factorio_tarball_present: "{{ factorio_install_paths.results[0].stat.exists }}"
+    factorio_version_binary_present: "{{ factorio_install_paths.results[1].stat.exists }}"
+  changed_when: false
+
+- name: Download Factorio headless tarball
+  ansible.builtin.get_url:
+    url: "https://factorio.com/get-download/{{ factorio_resolved_version }}/headless/linux64"
+    dest: "{{ factorio_download_cache }}/{{ factorio_archive_basename }}"
+    checksum: "sha256:{{ factorio_archive_sha256 }}"
+    mode: "0644"
+    owner: "{{ factorio_service_user }}"
+    group: "{{ factorio_service_group }}"
+  when: not ansible_check_mode or factorio_tarball_present | bool
+
+- name: Ensure versioned install directory exists
+  ansible.builtin.file:
+    path: "{{ factorio_version_install_dir }}"
+    state: directory
+    owner: "{{ factorio_service_user }}"
+    group: "{{ factorio_service_group }}"
+    mode: "0755"
+
+- name: Extract Factorio headless into versioned directory
+  ansible.builtin.unarchive:
+    src: "{{ factorio_download_cache }}/{{ factorio_archive_basename }}"
+    dest: "{{ factorio_version_install_dir }}"
+    remote_src: true
+    creates: "{{ factorio_version_binary_dir }}/bin/x64/factorio"
+    owner: "{{ factorio_service_user }}"
+    group: "{{ factorio_service_group }}"
+  when:
+    - not ansible_check_mode or factorio_tarball_present | bool or factorio_version_binary_present | bool
+
+- name: Record whether Factorio version will change on this run
+  ansible.builtin.set_fact:
+    factorio_version_will_change: >-
+      {{ factorio_resolved_version != (factorio_active_version | default('')) }}
+  changed_when: false
+
+- name: Back up and verify portal mods before switching Factorio version
+  ansible.builtin.include_tasks: pre_update.yml
+  when: factorio_version_will_change | bool
+
+- name: Point current symlink at installed version
+  ansible.builtin.file:
+    src: "{{ factorio_version_binary_dir }}"
+    dest: "{{ factorio_current_path }}"
+    state: link
+    force: true
+    owner: "{{ factorio_service_user }}"
+    group: "{{ factorio_service_group }}"
+  notify: restart factorio
+  when: not ansible_check_mode or factorio_version_binary_present | bool

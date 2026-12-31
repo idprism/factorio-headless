@@ -1,0 +1,7 @@
+---
+# Required for Ansible dnf module check mode on Fedora (libdnf5).
+factorio_required_packages:
+  - tar
+  - xz
+  - util-linux
+  - python3-libdnf5

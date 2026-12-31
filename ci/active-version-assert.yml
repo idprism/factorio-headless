@@ -1,0 +1,8 @@
+---
+- name: Active Factorio version parsing fixture
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Run active version parse assertions
+      ansible.builtin.import_tasks: ../factorio_headless/tasks/active_version_assert.yml

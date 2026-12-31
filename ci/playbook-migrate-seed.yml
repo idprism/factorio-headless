@@ -1,0 +1,46 @@
+---
+- name: Seed legacy factorio-init layout for migration CI
+  hosts: localhost
+  become: true
+  tasks:
+    - name: Ensure legacy seed directories exist
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: "0755"
+      loop:
+        - /opt/factorio/bin/x64
+        - /opt/factorio/saves
+        - /opt/factorio/data
+
+    - name: Seed legacy flat Factorio layout
+      ansible.builtin.copy:
+        dest: "{{ item.dest }}"
+        content: "{{ item.content }}"
+        mode: "{{ item.mode | default('0644') }}"
+      loop:
+        - dest: /opt/factorio/bin/x64/factorio
+          content: |
+            #!/bin/sh
+            if [ "$1" = "--version" ]; then
+              echo "Factorio 1.1.110 (build 1, headless)"
+              exit 0
+            fi
+            exit 0
+          mode: "0755"
+        - dest: /opt/factorio/saves/old.zip
+          content: legacy-save-placeholder
+        - dest: /opt/factorio/data/placeholder.txt
+          content: legacy-data-tree
+        - dest: /opt/factorio/data/server-settings.json
+          content: |
+            {"name": "Legacy world", "max_players": 8}
+        - dest: /opt/factorio/data/server-adminlist.json
+          content: |
+            ["legacy-admin"]
+
+    - name: Seed legacy factorio-init directory
+      ansible.builtin.file:
+        path: /opt/factorio-init
+        state: directory
+        mode: "0755"

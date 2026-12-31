@@ -1,0 +1,99 @@
+---
+- name: Label active Factorio version for pre-update backup
+  ansible.builtin.set_fact:
+    factorio_update_from_version: >-
+      {{
+        factorio_active_version
+        if (factorio_active_version | default('') | length > 0)
+        else 'none'
+      }}
+  changed_when: false
+
+- name: Ensure pre-update backup directory exists
+  ansible.builtin.file:
+    path: "{{ factorio_backup_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Find existing pre-update backups for this version transition
+  ansible.builtin.find:
+    paths: "{{ factorio_backup_dir }}"
+    patterns: >-
+      factorio-pre-update-{{ factorio_update_from_version }}-to-{{
+        factorio_resolved_version
+      }}-*.tar.gz
+    file_type: file
+  register: factorio_existing_pre_update_backups
+  changed_when: false
+
+- name: Stat pre-update backup source paths
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ factorio_saves_path }}"
+    - "{{ factorio_mods_path }}"
+  register: factorio_pre_update_backup_path_stats
+  changed_when: false
+
+- name: Build pre-update backup archive destination
+  ansible.builtin.set_fact:
+    factorio_pre_update_backup_paths: >-
+      {{
+        factorio_pre_update_backup_path_stats.results | default([])
+        | selectattr('stat.exists', 'defined')
+        | selectattr('stat.exists')
+        | map(attribute='item')
+        | list
+      }}
+    factorio_pre_update_backup_archive: >-
+      {{ factorio_backup_dir }}/factorio-pre-update-{{
+        factorio_update_from_version
+      }}-to-{{ factorio_resolved_version }}-{{
+        ansible_date_time.date | replace('-', '')
+      }}-{{ ansible_date_time.hour }}{{ ansible_date_time.minute }}{{
+        ansible_date_time.second
+      }}.tar.gz
+  changed_when: false
+
+- name: Archive saves and mods before Factorio version switch
+  ansible.builtin.command:
+    argv: "{{ ['tar', 'czf', factorio_pre_update_backup_archive] + factorio_pre_update_backup_paths }}"
+  when:
+    - factorio_pre_update_backup_paths | length > 0
+    - factorio_existing_pre_update_backups.matched | default(0) | int == 0
+
+- name: Compute Factorio major.minor for pre-update portal mod check
+  ansible.builtin.set_fact:
+    factorio_server_major_minor: >-
+      {{ factorio_resolved_version.split('.')[0] ~ '.' ~ factorio_resolved_version.split('.')[1] }}
+  changed_when: false
+
+- name: Initialize pre-update incompatible portal mod list
+  ansible.builtin.set_fact:
+    factorio_update_incompatible_mods: []
+  when: factorio_portal_mods | length > 0
+  changed_when: false
+
+- name: Check configured portal mods for compatibility with target Factorio version
+  ansible.builtin.include_tasks: pre_update_portal_mod.yml
+  loop: "{{ factorio_portal_mods }}"
+  loop_control:
+    loop_var: factorio_portal_mod
+  when: factorio_portal_mods | length > 0
+
+- name: Refuse Factorio version switch when portal mods lack compatible releases
+  ansible.builtin.assert:
+    that:
+      - factorio_update_incompatible_mods | length == 0
+    fail_msg: >-
+      Cannot switch Factorio from {{ factorio_update_from_version }} to {{
+        factorio_resolved_version
+      }}: no mod portal release compatible with major.minor {{
+        factorio_server_major_minor
+      }} for mod(s): {{ factorio_update_incompatible_mods | join(', ') }}. Pin
+      factorio_version, update mods, or set factorio_update_ignore_incompatible_mods: true.
+  when:
+    - factorio_portal_mods | length > 0
+    - not factorio_update_ignore_incompatible_mods | default(false) | bool

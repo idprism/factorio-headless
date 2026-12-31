@@ -4,6 +4,6 @@
 - name: Factorio UP and Running
   hosts: localhost
   connection: local
-  become: yes
+  become: true
   roles:
     - factorio_headless

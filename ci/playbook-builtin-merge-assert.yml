@@ -1,0 +1,11 @@
+---
+- name: Built-in mod default merge assertion
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: true
+  vars_files:
+    - ../factorio_headless/defaults/main.yml
+  tasks:
+    - name: Run built-in mod-list merge assertions
+      ansible.builtin.import_tasks: ../factorio_headless/tasks/mod_list_merge_assert.yml

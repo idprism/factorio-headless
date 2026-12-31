@@ -1,0 +1,8 @@
+---
+- name: Latest-releases API version resolution fixture
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Run latest-releases resolution fixture assertions
+      ansible.builtin.import_tasks: ../factorio_headless/tasks/latest_releases_resolve_assert.yml

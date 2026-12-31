@@ -1,0 +1,23 @@
+---
+- name: Initialize legacy server-settings diff key list
+  ansible.builtin.set_fact:
+    factorio_legacy_settings_diff_keys: []
+  changed_when: false
+
+- name: Collect legacy server-settings keys that differ from role template
+  ansible.builtin.set_fact:
+    factorio_legacy_settings_diff_keys: "{{ factorio_legacy_settings_diff_keys + [item] }}"
+  loop: "{{ factorio_legacy_server_settings.keys() | list }}"
+  when:
+    - item in factorio_effective_server_settings
+    - factorio_legacy_server_settings[item] != factorio_effective_server_settings[item]
+  changed_when: false
+
+- name: Warn about legacy server-settings keys that differ from role vars
+  ansible.builtin.debug:
+    msg: >-
+      Legacy {{ factorio_legacy_server_settings_path }} differs from
+      factorio_server_settings for key(s): {{
+        factorio_legacy_settings_diff_keys | join(', ')
+      }}. Copy values into your vars before disabling factorio_preserve_legacy_server_settings.
+  when: factorio_legacy_settings_diff_keys | length > 0

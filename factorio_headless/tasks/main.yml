@@ -1,27 +1,64 @@
 ---
-# this directive will allow people to do things with OS's
-# other than CentOS8
-- name: gather os specific variables
-  include_vars: "{{ item }}"
-  with_first_found:
-    - "{{ ansible_distribution }}-{{ ansible_distribution_major_version }}.yml"
-    - "{{ ansible_distribution }}.yml"
-    - "{{ ansible_os_family }}-{{ ansible_distribution_major_version }}.yml"
-    - "{{ ansible_os_family }}.yml"
-  tags: vars
+- name: Assert supported distribution
+  ansible.builtin.assert:
+    that:
+      - ansible_os_family == 'RedHat'
+      - >-
+        (ansible_distribution == 'Rocky' and ansible_distribution_major_version | int in [9, 10])
+        or ansible_distribution == 'Fedora'
+    fail_msg: >-
+      This role supports Rocky Linux 9/10 and Fedora only (not {{ ansible_distribution }}
+      {{ ansible_distribution_major_version }}).
+  tags: [always]
 
-- name: Create directory structure & install all prerequisuite packages
-  include_tasks: prep_system.yml
+- name: Load OS-specific variables
+  ansible.builtin.include_vars: RedHat.yml
+  tags: [always]
 
-- name: Grab updater
-  include_tasks: do_updater.yml
+- name: Load Fedora-specific package variables
+  ansible.builtin.include_vars: Fedora.yml
+  when: ansible_distribution == 'Fedora'
+  tags: [always]
 
-- name: Grab mod manager
-  include_tasks: do_modder.yml
+- name: Install prerequisites and service account
+  ansible.builtin.include_tasks: prereqs.yml
+  tags: [always]
 
-- name: Configure the primary configurator tool
-  include_tasks: do_installer.yml
+- name: Migrate legacy factorio-init flat install layout
+  ansible.builtin.include_tasks: migrate.yml
+  tags: [always]
 
-- name: Configure anything else
-  include_tasks: do_systemconfig.yml
+- name: Resolve target Factorio version
+  ansible.builtin.import_tasks: resolve_version.yml
+  tags: [update, mods]
 
+- name: Install Factorio headless binary
+  ansible.builtin.import_tasks: install.yml
+  tags: [update]
+
+- name: Prune old Factorio versions and cached tarballs
+  ansible.builtin.import_tasks: cleanup.yml
+  tags: [update]
+
+- name: Download Factorio mod portal archives
+  ansible.builtin.import_tasks: mods_portal.yml
+  tags: [mods]
+
+- name: Deploy server configuration
+  ansible.builtin.import_tasks: config.yml
+  tags: [config]
+
+- name: Ensure save game exists
+  ansible.builtin.include_tasks: save.yml
+
+- name: Reconcile mod-list.json
+  ansible.builtin.import_tasks: mod_list.yml
+  tags: [mods]
+
+- name: Configure firewall
+  ansible.builtin.include_tasks: firewall.yml
+  when: factorio_manage_firewalld | bool
+
+- name: Install and manage systemd unit
+  ansible.builtin.include_tasks: systemd.yml
+  when: factorio_manage_systemd_service | bool
